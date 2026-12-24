@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>ニャンコお世話</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- Top Bar -->
+      <header class="hud-top">
+        <div class="title-pill">
+          <span class="paw-icon">🐾</span>
+          <h1 id="app-title">ニャンコお世話</h1>
+        </div>
+        <div class="top-actions">
+          <button id="lang-toggle" class="chip-btn" type="button" aria-label="Language / 言語切替">🌐 漢字</button>
+          <button id="bgm-toggle" class="chip-btn" type="button" aria-label="BGMの切り替え">🎵 BGM</button>
+          <button id="sound-toggle" class="chip-btn" type="button" aria-label="音の切り替え">🔊 音</button>
+          <button id="style-toggle" class="chip-btn" type="button" aria-label="質感の切り替え">🧸 ふわふわ</button>
+        </div>
+      </header>
+
+      <!-- Compact Status Strip (Large, Readable Kanji!) -->
+      <section class="status-panel" aria-label="猫の様子">
+        <div class="target-tabs" role="group" aria-label="相手を選ぶ">
+          <button id="tab-both" class="target-btn active" data-target="both" type="button">二匹</button>
+          <button id="tab-kuro" class="target-btn" data-target="kuro" type="button">コニャン君</button>
+          <button id="tab-mike" class="target-btn" data-target="mike" type="button">ミケちゃん</button>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-item">
+            <span id="lbl-hunger" class="stat-label">お腹</span>
+            <div class="stat-bar"><div id="bar-hunger" class="stat-fill hunger"></div></div>
+          </div>
+          <div class="stat-item">
+            <span id="lbl-water" class="stat-label">水分</span>
+            <div class="stat-bar"><div id="bar-water" class="stat-fill water"></div></div>
+          </div>
+          <div class="stat-item">
+            <span id="lbl-mood" class="stat-label">機嫌</span>
+            <div class="stat-bar"><div id="bar-mood" class="stat-fill mood"></div></div>
+          </div>
+          <div class="stat-item">
+            <span id="lbl-energy" class="stat-label">元気</span>
+            <div class="stat-bar"><div id="bar-energy" class="stat-fill energy"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Toast / Event Banner -->
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- Toilet Alert Badge (when cats need neighbor's garden!) -->
+      <button id="toilet-alert" class="toilet-alert hidden" type="button">
+        🏡 お庭へ行きたいみたい！
+      </button>
+
+      <!-- Speech Bubbles -->
+      <div id="bubble-kuro" class="speech-bubble hidden">ニャー♪</div>
+      <div id="bubble-mike" class="speech-bubble hidden">ニャー♪</div>
+
+      <!-- Loading Overlay -->
+      <div id="loading" class="loading-overlay">
+        <div class="loading-card">
+          <div class="loading-paw">🐾</div>
+          <p>コニャン君とミケちゃんを<br />呼んでいます…</p>
+        </div>
+      </div>
+
+      <!-- Bottom Care Dock -->
+      <section class="hud-bottom">
+        <!-- Contextual Sub-Tray (Food / Call Name / Petting) -->
+        <div id="sub-tray" class="sub-tray hidden"></div>
+
+        <!-- Main Large Kanji Action Buttons -->
+        <div class="dock-row" role="group" aria-label="お世話メニュー">
+          <button class="dock-btn" data-menu="food" type="button">
+            <span class="ico">🍽️</span><span>ご飯</span>
+          </button>
+          <button class="dock-btn accent" data-menu="call" type="button">
+            <span class="ico">📣</span><span>名前を呼ぶ</span>
+          </button>
+          <button class="dock-btn" data-menu="pet" type="button">
+            <span class="ico">✋</span><span>撫でる</span>
+          </button>
+          <button id="btn-sleep" class="dock-btn" data-menu="sleep" type="button">
+            <span class="ico">🌙</span><span>寝かせる</span>
+          </button>
+          <button id="btn-walk" class="dock-btn" data-menu="walk" type="button">
+            <span class="ico">🌳</span><span>お散歩</span>
+          </button>
+          <button id="btn-toilet" class="dock-btn" data-menu="toilet" type="button">
+            <span class="ico">🏡</span><span>お庭</span>
+          </button>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
