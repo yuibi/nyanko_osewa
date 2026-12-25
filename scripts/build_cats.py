@@ -188,6 +188,39 @@ def assign_spherical_uv(obj: bpy.types.Object, center: Vector, scale_xyz: tuple[
             uv_layer.data[li].uv = (u, v)
 
 
+def assign_leg_vertical_uv(
+    obj: bpy.types.Object,
+    z_min: float,
+    z_max: float,
+    center_xy: tuple[float, float],
+    y_bias: float = 0.0,
+    y_ref: float = 0.0,
+) -> None:
+    """Cylindrical vertical UV mapping for white-sock paws (v=0 sole -> v=1 upper leg)."""
+    mesh = obj.data
+    uv_layer = mesh.uv_layers.active or mesh.uv_layers.new(name="UVMap")
+    cx, cy = center_xy
+    span = max(1e-6, z_max - z_min)
+
+    for poly in mesh.polygons:
+        us = []
+        vs = []
+        for li in poly.loop_indices:
+            vi = mesh.loops[li].vertex_index
+            co = mesh.vertices[vi].co
+            u = 0.5 + math.atan2(co.x - cx, -(co.y - cy)) / (2.0 * math.pi)
+            z_eff = co.z + y_bias * max(0.0, co.y - y_ref)
+            v = _clamp01((z_eff - z_min) / span)
+            us.append(u)
+            vs.append(v)
+
+        if max(us) - min(us) > 0.5:
+            us = [u + 1.0 if u < 0.5 else u for u in us]
+
+        for li, u, v in zip(poly.loop_indices, us, vs):
+            uv_layer.data[li].uv = (u, v)
+
+
 def recalc_obj_normals(obj: bpy.types.Object) -> None:
     """Ensure every closed mesh has outward-facing normals (positive signed volume)."""
     bm = bmesh.new()
@@ -473,39 +506,33 @@ def build_expression_arc(
 
 
 def add_hide_shape_key(obj: bpy.types.Object, key_name: str, head_center: Vector, hide_by_default: bool = True) -> None:
-    """Create a Basis + morph shape key that smoothly tucks/reveals an expression mesh.
-
-    If hide_by_default=True: Basis is tucked cleanly INSIDE the head (invisible), and key=1.0 pops it out onto the face.
-    If hide_by_default=False: Basis is visible on the face, and key=1.0 tucks it cleanly inside the head.
-    """
-    basis = obj.shape_key_add(name="Basis")
-    target = obj.shape_key_add(name=key_name)
+    """Create a Basis (reusing existing if present) + morph shape key that tucks/reveals an expression mesh."""
     mesh = obj.data
-
-    # Compute mesh centroid
     if len(mesh.vertices) == 0:
         return
+    has_sk = mesh.shape_keys is not None and "Basis" in mesh.shape_keys.key_blocks
+    basis = mesh.shape_keys.key_blocks["Basis"] if has_sk else obj.shape_key_add(name="Basis")
+    target = obj.shape_key_add(name=key_name)
+
+    # Use Basis coordinates as reference for visible/tucked direction
     c = sum((v.co for v in mesh.vertices), Vector((0, 0, 0))) / len(mesh.vertices)
-    # Tuck direction goes firmly inward toward head center
-    tuck_vec = (head_center - c)
-    if tuck_vec.length > 1e-5:
-        tuck_dir = tuck_vec.normalized()
-    else:
-        tuck_dir = Vector((0, 1, 0))
+    tuck_vec = head_center - c
+    tuck_dir = tuck_vec.normalized() if tuck_vec.length > 1e-5 else Vector((0, 1, 0))
     tuck_dist = 0.032
 
     if hide_by_default:
-        # Save visible coords, tuck Basis inside head, restore visible coords on target key
         for i, v in enumerate(mesh.vertices):
             vis = v.co.copy()
             tucked = c + (vis - c) * 0.15 + tuck_dir * tuck_dist
-            basis.data[i].co = tucked
+            if not has_sk:
+                basis.data[i].co = tucked
             target.data[i].co = vis
     else:
         for i, v in enumerate(mesh.vertices):
             vis = v.co.copy()
             tucked = c + (vis - c) * 0.15 + tuck_dir * tuck_dist
-            basis.data[i].co = vis
+            if not has_sk:
+                basis.data[i].co = vis
             target.data[i].co = tucked
     target.value = 0.0
 
@@ -533,6 +560,7 @@ def build_mouth_and_nose(
             pts.append((xf, zf))
         m_closed = build_expression_arc(f"{cfg['id']}_mouth_closed", head_center, head_r, pts, 0.0052 * s, 0.0040 * s, mat_line, col)
         add_hide_shape_key(m_closed, "meow", head_center, hide_by_default=False)
+        add_hide_shape_key(m_closed, "sad", head_center, hide_by_default=False)
         objs["mouth_closed"] = m_closed
     else:
         # Classic cute ω ("w") cat mouth for Buchi (faithful to 8054.jpg!)
@@ -550,7 +578,21 @@ def build_mouth_and_nose(
         pts_w = pts_l + pts_r[1:]
         m_closed = build_expression_arc(f"{cfg['id']}_mouth_closed", head_center, head_r, pts_w, 0.0052 * s, 0.0042 * s, mat_line, col)
         add_hide_shape_key(m_closed, "meow", head_center, hide_by_default=False)
+        add_hide_shape_key(m_closed, "sad", head_center, hide_by_default=False)
         objs["mouth_closed"] = m_closed
+
+    # Cute downturned sad mouth (︵) shown when any stat is low
+    pts_sad = []
+    sad_w = 0.19 if cfg["id"] == "kuro" else 0.21
+    sad_z = -0.39 if cfg["id"] == "kuro" else -0.40
+    for i in range(13):
+        t = i / 12.0
+        xf = (t - 0.5) * sad_w
+        zf = sad_z + 0.085 * math.sin(t * math.pi)
+        pts_sad.append((xf, zf))
+    m_sad = build_expression_arc(f"{cfg['id']}_mouth_sad", head_center, head_r, pts_sad, 0.0062 * s, 0.0046 * s, mat_line, col)
+    add_hide_shape_key(m_sad, "sad", head_center, hide_by_default=True)
+    objs["mouth_sad"] = m_sad
 
     # Open cute pink "meow" mouth (D-shaped happy open cat mouth)
     mz = -0.36 if cfg["id"] == "kuro" else -0.38
@@ -656,36 +698,37 @@ def build_paw_pads(
     mat_pad: bpy.types.Material,
     col,
 ) -> list[bpy.types.Object]:
-    """Build 5 individually sculpted 3D mochi-pink paw pads (1 main + 4 toe beans) on paw underside."""
+    """Build 5 individually sculpted 3D mochi-pink paw pads, recessed inside furry rim so hidden when sitting."""
     pads = []
-    # Main central plump pad (slightly toward rear +Y of paw underside)
+    # Inset radially (0.78x) and seat flush/slightly recessed inside flat paw bottom (paw_rz * 0.72)
+    # so ZERO pink peeks out when sitting flat on the floor/rug, yet pops vividly when paw is raised!
+    inset = 0.80
+    pad_z = paw_center.z - paw_rz * 0.77
     bm_m = bmesh.new()
     bmesh.ops.create_uvsphere(bm_m, u_segments=14, v_segments=10, radius=1.0)
-    main_pos = Vector((paw_center.x, paw_center.y + paw_ry * 0.14, paw_center.z - paw_rz * 0.80))
+    main_pos = Vector((paw_center.x, paw_center.y + paw_ry * 0.12 * inset, pad_z))
     for v in bm_m.verts:
-        # Subtle cute rounded triangle/heart contour
-        hx = v.co.x * paw_rx * 0.44 * (1.0 + 0.15 * max(0.0, v.co.y))
-        hy = v.co.y * paw_ry * 0.36
-        hz = v.co.z * paw_rz * 0.28
+        hx = v.co.x * paw_rx * 0.41 * inset * (1.0 + 0.14 * max(0.0, v.co.y))
+        hy = v.co.y * paw_ry * 0.35 * inset
+        hz = v.co.z * paw_rz * 0.14
         v.co = main_pos + Vector((hx, hy, hz))
     pads.append(new_mesh_obj(f"{name_prefix}_pad_main", bm_m, mat_pad, col))
 
-    # 4 adorable oval toe beans arranged in a semi-circle at front (-Y) edge of paw underside!
     bean_layout = [
-        (-0.48, -0.32, 0.165, 0.20, 0.28),
-        (-0.18, -0.50, 0.175, 0.215, 0.10),
-        (0.18, -0.50, 0.175, 0.215, -0.10),
-        (0.48, -0.32, 0.165, 0.20, -0.28),
+        (-0.46, -0.31, 0.165, 0.195, 0.28),
+        (-0.17, -0.49, 0.175, 0.21, 0.10),
+        (0.17, -0.49, 0.175, 0.21, -0.10),
+        (0.46, -0.31, 0.165, 0.195, -0.28),
     ]
     for bi, (bx, by, brx, bry, ang) in enumerate(bean_layout):
         bm_b = bmesh.new()
         bmesh.ops.create_uvsphere(bm_b, u_segments=12, v_segments=9, radius=1.0)
-        b_pos = Vector((paw_center.x + bx * paw_rx, paw_center.y + by * paw_ry, paw_center.z - paw_rz * 0.79))
+        b_pos = Vector((paw_center.x + bx * paw_rx * inset, paw_center.y + by * paw_ry * inset, pad_z))
         ca, sa = math.cos(ang), math.sin(ang)
         for v in bm_b.verts:
-            lx = v.co.x * paw_rx * brx
-            ly = v.co.y * paw_ry * bry
-            lz = v.co.z * paw_rz * 0.26
+            lx = v.co.x * paw_rx * brx * inset
+            ly = v.co.y * paw_ry * bry * inset
+            lz = v.co.z * paw_rz * 0.13
             v.co = b_pos + Vector((lx * ca - ly * sa, lx * sa + ly * ca, lz))
         pads.append(new_mesh_obj(f"{name_prefix}_pad_toe{bi}", bm_b, mat_pad, col))
 
@@ -734,7 +777,7 @@ def build_front_leg(
             py = c.y + math.sin(ang) * ry
             pz = c.z
             if ri == n_rings:
-                pz = max(0.002 * s, paw_c.z - paw_rz * 0.75)
+                pz = max(0.001 * s, paw_c.z - paw_rz * 0.88)
             ring.append(bm.verts.new((px, py, pz)))
         rings.append(ring)
 
@@ -753,7 +796,7 @@ def build_front_leg(
         py = v.co.y * paw_ry
         pz = v.co.z * paw_rz
         if pz < -paw_rz * 0.65:
-            pz = -paw_rz * 0.76
+            pz = -paw_rz * 0.88
         v.co = paw_c + Vector((px, py, pz))
 
     # Join paw dome into leg mesh cleanly
@@ -767,7 +810,10 @@ def build_front_leg(
     recalc_obj_normals(leg_obj)
     apply_subsurf(leg_obj, levels=1)
     recalc_obj_normals(leg_obj)
-    assign_spherical_uv(leg_obj, Vector((0.0, 0.015 * s, 0.125 * s)), scale_xyz=(cfg["body_rx"] * s, cfg["body_ry"] * s, cfg["body_rz"] * s))
+    if cfg["id"] == "kuro":
+        assign_leg_vertical_uv(leg_obj, z_min=0.0, z_max=0.165 * s, center_xy=(paw_c.x, paw_c.y))
+    else:
+        assign_spherical_uv(leg_obj, Vector((0.0, 0.015 * s, 0.125 * s)), scale_xyz=(cfg["body_rx"] * s, cfg["body_ry"] * s, cfg["body_rz"] * s))
 
     pads = build_paw_pads(f"{cfg['id']}_front_{label}", paw_c, paw_rx, paw_ry, paw_rz, mat_pad, col)
     return leg_obj, pads, shoulder, paw_c
@@ -809,7 +855,7 @@ def build_back_leg(
     for v in bm_p.verts:
         pz = v.co.z * paw_rz
         if pz < -paw_rz * 0.65:
-            pz = -paw_rz * 0.78
+            pz = -paw_rz * 0.88
         v.co = paw_c + Vector((v.co.x * paw_rx, v.co.y * paw_ry, pz))
     paw_obj = new_mesh_obj(f"{cfg['id']}_back_paw_tmp_{label}", bm_p, mat_body, col)
 
@@ -821,7 +867,10 @@ def build_back_leg(
     recalc_obj_normals(haunch_obj)
     apply_subsurf(haunch_obj, levels=1)
     recalc_obj_normals(haunch_obj)
-    assign_spherical_uv(haunch_obj, Vector((0.0, 0.015 * s, 0.125 * s)), scale_xyz=(cfg["body_rx"] * s, cfg["body_ry"] * s, cfg["body_rz"] * s))
+    if cfg["id"] == "kuro":
+        assign_leg_vertical_uv(haunch_obj, z_min=0.0, z_max=0.145 * s, center_xy=(paw_c.x, paw_c.y), y_bias=0.35, y_ref=-0.02 * s)
+    else:
+        assign_spherical_uv(haunch_obj, Vector((0.0, 0.015 * s, 0.125 * s)), scale_xyz=(cfg["body_rx"] * s, cfg["body_ry"] * s, cfg["body_rz"] * s))
 
     pads = build_paw_pads(f"{cfg['id']}_back_{label}", paw_c, paw_rx, paw_ry, paw_rz, mat_pad, col)
     return haunch_obj, pads, hip, paw_c
@@ -1257,6 +1306,33 @@ def build_animations(arm_obj: bpy.types.Object, expr_objs: list[bpy.types.Object
         "blink": [(1, 0.0), (50, 0.0), (53, 1.0), (56, 1.0), (59, 0.0), (90, 0.0)],
         "happy": [(1, 0.0), (90, 0.0)],
         "meow":  [(1, 0.0), (90, 0.0)],
+        "sad":   [(1, 0.0), (90, 0.0)],
+    })
+
+    # 1b. idle_sad (90 frames = 3.0s loop: worried drooped brows, ︵ sad mouth, drooped ears when any stat is low!)
+    act = _new_nla_action(arm_obj, "idle_sad", 1, 90)
+    for fr, sigh, tail_sway in [
+        (1,  0.00, -0.05),
+        (30, 1.00,  0.04),
+        (60, 0.35,  0.06),
+        (90, 0.00, -0.05),
+    ]:
+        _reset_pose(arm_obj)
+        _key_bone(arm_obj, "pelvis", fr, loc=(0, 0, -0.006 * s * sigh))
+        _key_bone(arm_obj, "spine", fr, rot=(0.06 + 0.03 * sigh, 0, 0))
+        _key_bone(arm_obj, "chest", fr, rot=(0.04 + 0.02 * sigh, 0, 0))
+        _key_bone(arm_obj, "head", fr, rot=(0.15 + 0.05 * sigh, 0.04 * math.sin(fr * 0.07), 0.04 * tail_sway))
+        _key_bone(arm_obj, "ear_L", fr, rot=(-0.26, 0, 0.28))
+        _key_bone(arm_obj, "ear_R", fr, rot=(-0.26, 0, -0.28))
+        _key_bone(arm_obj, "tail_01", fr, rot=(-0.18, 0, tail_sway))
+        _key_bone(arm_obj, "tail_02", fr, rot=(-0.12, 0, tail_sway * 0.8))
+        _key_all_rest(arm_obj, fr)
+    _push_nla(arm_obj, act, "idle_sad")
+    _new_shape_action(expr_objs, "idle_sad", {
+        "blink": [(1, 0.0), (54, 0.0), (57, 1.0), (60, 1.0), (63, 0.0), (90, 0.0)],
+        "happy": [(1, 0.0), (90, 0.0)],
+        "meow":  [(1, 0.0), (90, 0.0)],
+        "sad":   [(1, 1.0), (90, 1.0)],
     })
 
     # 2. show_paw_meow (60 frames = 2.0s: raises viewer-LEFT front paw R beside cheek, ALL 5 PINK 肉球 facing straight at camera -Y, adorable head tilt & meow!)
@@ -1289,6 +1365,7 @@ def build_animations(arm_obj: bpy.types.Object, expr_objs: list[bpy.types.Object
         "blink": [(1, 0.0), (60, 0.0)],
         "happy": [(1, 0.0), (60, 0.0)],
         "meow":  [(1, 0.0), (9, 0.0), (14, 1.0), (46, 1.0), (54, 0.0), (60, 0.0)],
+        "sad":   [(1, 0.0), (60, 0.0)],
     })
 
     # 3. happy_pet (60 frames = 2.0s: ^ ^ joyful eyes, cozy head lean & fast tail wag)
@@ -1317,27 +1394,47 @@ def build_animations(arm_obj: bpy.types.Object, expr_objs: list[bpy.types.Object
         "blink": [(1, 0.0), (60, 0.0)],
         "happy": [(1, 1.0), (60, 1.0)],
         "meow":  [(1, 0.0), (60, 0.0)],
+        "sad":   [(1, 0.0), (60, 0.0)],
     })
 
-    # 4. sleep (120 frames = 4.0s: cozy gentle sleepy pose, closed ︶ ︶ eyes CLEARLY visible, slow breathing!)
+    # 4. sleep (120 frames = 4.0s: genuine FLAT belly-down loaf/nap on cushion, tail curving flat OUTSIDE body!)
     act = _new_nla_action(arm_obj, "sleep", 1, 120)
     for fr, b in [(1, 0.0), (60, 1.0), (120, 0.0)]:
         _reset_pose(arm_obj)
-        _key_bone(arm_obj, "pelvis", fr, loc=(0, 0, -0.020 * s + 0.006 * s * b))
-        _key_bone(arm_obj, "spine", fr, rot=(0.07 + 0.03 * b, 0, 0))
-        _key_bone(arm_obj, "chest", fr, rot=(0.05 + 0.03 * b, 0, 0))
-        _key_bone(arm_obj, "head", fr, rot=(0.14 + 0.04 * b, 0.20, 0.09))
-        _key_bone(arm_obj, "ear_L", fr, rot=(-0.16, 0, 0.12))
-        _key_bone(arm_obj, "ear_R", fr, rot=(-0.16, 0, -0.12))
-        _key_bone(arm_obj, "tail_01", fr, rot=(0.18, 0.35, -0.28))
-        _key_bone(arm_obj, "tail_02", fr, rot=(0.15, 0.42, -0.35))
-        _key_bone(arm_obj, "tail_03", fr, rot=(0.10, 0.35, -0.30))
+        _key_bone(arm_obj, "pelvis", fr, rot=(1.38, 0.0, 0.0), loc=(0, 0.10 * s, 0.022 * s + 0.004 * s * b))
+        _key_bone(arm_obj, "spine", fr, rot=(0.06 + 0.025 * b, 0, 0))
+        _key_bone(arm_obj, "chest", fr, rot=(0.04 + 0.025 * b, 0, 0))
+        _key_bone(arm_obj, "head", fr, rot=(-1.20 + 0.03 * b, 0.26, 0.12))
+        _key_bone(arm_obj, "ear_L", fr, rot=(-0.18, 0, 0.14))
+        _key_bone(arm_obj, "ear_R", fr, rot=(-0.18, 0, -0.14))
+        # Front paws neatly tucked forward under chin/chest flat on cushion (ZERO backward protrusion, ZERO pad peek!)
+        _key_bone(arm_obj, "front_leg_L", fr, rot=(-1.48, 0.0,  0.14), loc=( 0.0052 * s, -0.0819 * s, 0.0637 * s))
+        _key_bone(arm_obj, "front_paw_L", fr, rot=(0.0, 0.0, 0.0))
+        _key_bone(arm_obj, "front_leg_R", fr, rot=(-1.48, 0.0, -0.14), loc=(-0.0052 * s, -0.0819 * s, 0.0637 * s))
+        _key_bone(arm_obj, "front_paw_R", fr, rot=(0.0, 0.0, 0.0))
+        # Hind legs folded snugly forward underneath lower hips (smooth clean rump from behind, ZERO blobs/pads!)
+        _key_bone(arm_obj, "back_leg_L", fr, rot=(-1.38, 0.0,  0.05), loc=(-0.0180 * s, 0.0178 * s, -0.0401 * s))
+        _key_bone(arm_obj, "back_paw_L", fr, rot=(0.0, 0.0, 0.0))
+        _key_bone(arm_obj, "back_leg_R", fr, rot=(-1.38, 0.0, -0.05), loc=( 0.0180 * s, 0.0178 * s, -0.0401 * s))
+        _key_bone(arm_obj, "back_paw_R", fr, rot=(0.0, 0.0, 0.0))
+        # Tail curls snugly forward along the side of the belly ABOVE the cushion (ZERO body/cushion clipping!)
+        if cfg["id"] == "kuro":
+            _key_bone(arm_obj, "tail_01", fr, rot=(-0.458, -0.124, -0.522))
+            _key_bone(arm_obj, "tail_02", fr, rot=(0.248,   0.024, -0.191))
+            _key_bone(arm_obj, "tail_03", fr, rot=(0.329,  -0.038,  0.226))
+            _key_bone(arm_obj, "tail_04", fr, rot=(0.127,  -0.010,  0.155))
+        else:
+            _key_bone(arm_obj, "tail_01", fr, rot=(-0.422, -0.123, -0.558))
+            _key_bone(arm_obj, "tail_02", fr, rot=(0.171,   0.023, -0.267))
+            _key_bone(arm_obj, "tail_03", fr, rot=(0.308,  -0.038,  0.244))
+            _key_bone(arm_obj, "tail_04", fr, rot=(0.053,  -0.008,  0.283))
         _key_all_rest(arm_obj, fr)
     _push_nla(arm_obj, act, "sleep")
     _new_shape_action(expr_objs, "sleep", {
         "blink": [(1, 1.0), (120, 1.0)],
         "happy": [(1, 0.0), (120, 0.0)],
         "meow":  [(1, 0.0), (120, 0.0)],
+        "sad":   [(1, 0.0), (120, 0.0)],
     })
 
     # 5. walk (32 frames = ~1.07s natural clip-free chibi trot synced for gentle forward ground scroll!)
@@ -1377,6 +1474,7 @@ def build_animations(arm_obj: bpy.types.Object, expr_objs: list[bpy.types.Object
         "blink": [(1, 0.0), (32, 0.0)],
         "happy": [(1, 0.0), (32, 0.0)],
         "meow":  [(1, 0.0), (32, 0.0)],
+        "sad":   [(1, 0.0), (32, 0.0)],
     })
 
     # 6. eat (48 frames = 1.6s loop: cheerful head bobbing down toward food/water bowl + nibbling mouth!)
@@ -1405,6 +1503,7 @@ def build_animations(arm_obj: bpy.types.Object, expr_objs: list[bpy.types.Object
         "blink": [(1, 0.0), (48, 0.0)],
         "happy": [(1, 0.0), (48, 0.0)],
         "meow":  [(1, 0.0), (8, 0.9), (16, 0.0), (24, 0.0), (32, 0.9), (40, 0.0), (48, 0.0)],
+        "sad":   [(1, 0.0), (48, 0.0)],
     })
 
     # 7. dig_toilet (40 frames = 1.33s loop: rapid cute alternating front-paw scooping in garden dirt!)
@@ -1435,6 +1534,7 @@ def build_animations(arm_obj: bpy.types.Object, expr_objs: list[bpy.types.Object
         "blink": [(1, 0.0), (40, 0.0)],
         "happy": [(1, 0.0), (40, 0.0)],
         "meow":  [(1, 0.0), (40, 0.0)],
+        "sad":   [(1, 0.0), (40, 0.0)],
     })
 
     # Always reset rig to clean neutral rest pose before saving .blend!
@@ -1564,6 +1664,10 @@ def build_cat(cat_key: str, collection=None, offset_x: float = 0.0) -> tuple[bpy
     # Materials (omit bump_file so glTF never exports grayscale heightmap as broken tangent-space normalTexture)
     mat_head = make_textured_material(f"{cat_key}_fur_head", albedo_file=cfg["head_albedo"], roughness=cfg["fur_roughness"], specular=0.22, bump_file=None, sheen=0.45)
     mat_body = make_textured_material(f"{cat_key}_fur_body", albedo_file=cfg["body_albedo"], roughness=cfg["fur_roughness"], specular=0.22, bump_file=None, sheen=0.45)
+    if cat_key == "kuro":
+        mat_leg = make_textured_material("kuro_fur_leg", albedo_file="kuro_leg_albedo.png", roughness=cfg["fur_roughness"], specular=0.22, bump_file=None, sheen=0.45)
+    else:
+        mat_leg = mat_body
     if cfg["tail_albedo"]:
         mat_tail = make_textured_material(f"{cat_key}_fur_tail", albedo_file=cfg["tail_albedo"], roughness=cfg["fur_roughness"], specular=0.22, bump_file=None, sheen=0.45)
     else:
@@ -1579,6 +1683,7 @@ def build_cat(cat_key: str, collection=None, offset_x: float = 0.0) -> tuple[bpy
     mat_whisker = make_textured_material(f"{cat_key}_whisker", base_hex=cfg["whisker_hex"], roughness=0.55, specular=0.20)
     mat_tongue = make_textured_material(f"{cat_key}_mouth_pink", albedo_file="mouth_open_albedo.png", roughness=0.42, specular=0.25)
     mat_nose = make_textured_material(f"{cat_key}_nose_pink", base_hex="#F493AA", roughness=0.38, specular=0.35)
+    mat_tear = make_textured_material(f"{cat_key}_tear", base_hex="#8CE4FF", roughness=0.06, specular=0.75, coat=0.90, emission_strength=0.28)
 
     # Geometry
     head_obj, head_center, head_r = build_head(cfg, mat_head, collection)
@@ -1626,17 +1731,29 @@ def build_cat(cat_key: str, collection=None, offset_x: float = 0.0) -> tuple[bpy
         add_hide_shape_key(h_arc, "happy", head_center, hide_by_default=True)
         expr_objs.append(h_arc)
 
+        # Cute pale-blue anime teardrop at lower outer rim of eye when sad (NO eyebrows!)
+        tear_o = build_curved_eye_patch(
+            f"{cat_key}_eye_tear_{label}", head_center, head_r,
+            ex + side * erx * 0.58, ez - erz * 0.78,
+            erx * 0.27, erz * 0.23,
+            offset=0.0052 * s, mat=mat_tear, col=collection,
+        )
+        add_hide_shape_key(tear_o, "sad", head_center, hide_by_default=True)
+        expr_objs.append(tear_o)
+
     mouth_dict = build_mouth_and_nose(cfg, head_center, head_r, mat_line, mat_nose, mat_tongue, collection)
     if "mouth_closed" in mouth_dict:
         expr_objs.append(mouth_dict["mouth_closed"])
+    if "mouth_sad" in mouth_dict:
+        expr_objs.append(mouth_dict["mouth_sad"])
     expr_objs.append(mouth_dict["mouth_open"])
     whiskers = build_whiskers(cfg, head_center, head_r, mat_whisker, collection)
 
     body_obj = build_body(cfg, mat_body, collection)
-    front_l_obj, front_l_pads, sh_l, pw_fl = build_front_leg(cfg, +1, mat_body, mat_pad, collection)
-    front_r_obj, front_r_pads, sh_r, pw_fr = build_front_leg(cfg, -1, mat_body, mat_pad, collection)
-    back_l_obj, back_l_pads, hip_l, pw_bl = build_back_leg(cfg, +1, mat_body, mat_pad, collection)
-    back_r_obj, back_r_pads, hip_r, pw_br = build_back_leg(cfg, -1, mat_body, mat_pad, collection)
+    front_l_obj, front_l_pads, sh_l, pw_fl = build_front_leg(cfg, +1, mat_leg, mat_pad, collection)
+    front_r_obj, front_r_pads, sh_r, pw_fr = build_front_leg(cfg, -1, mat_leg, mat_pad, collection)
+    back_l_obj, back_l_pads, hip_l, pw_bl = build_back_leg(cfg, +1, mat_leg, mat_pad, collection)
+    back_r_obj, back_r_pads, hip_r, pw_br = build_back_leg(cfg, -1, mat_leg, mat_pad, collection)
 
     cbt = build_collar_bell_tuft(cfg, mat_collar, mat_bell, mat_slit, mat_tuft, collection)
     tail_obj, tail_pts = build_tail(cfg, mat_tail, collection)

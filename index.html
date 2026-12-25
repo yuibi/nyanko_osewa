@@ -31,19 +31,19 @@
           <button id="tab-mike" class="target-btn" data-target="mike" type="button">ミケちゃん</button>
         </div>
         <div class="stats-grid">
-          <div class="stat-item">
+          <div id="item-hunger" class="stat-item">
             <span id="lbl-hunger" class="stat-label">お腹</span>
             <div class="stat-bar"><div id="bar-hunger" class="stat-fill hunger"></div></div>
           </div>
-          <div class="stat-item">
+          <div id="item-water" class="stat-item">
             <span id="lbl-water" class="stat-label">水分</span>
             <div class="stat-bar"><div id="bar-water" class="stat-fill water"></div></div>
           </div>
-          <div class="stat-item">
+          <div id="item-mood" class="stat-item">
             <span id="lbl-mood" class="stat-label">機嫌</span>
             <div class="stat-bar"><div id="bar-mood" class="stat-fill mood"></div></div>
           </div>
-          <div class="stat-item">
+          <div id="item-energy" class="stat-item">
             <span id="lbl-energy" class="stat-label">元気</span>
             <div class="stat-bar"><div id="bar-energy" class="stat-fill energy"></div></div>
           </div>
@@ -52,6 +52,9 @@
 
       <!-- Toast / Event Banner -->
       <div id="toast" class="toast hidden"></div>
+
+      <!-- Persistent Butterfly Hint (shown continuously during お散歩!) -->
+      <div id="walk-hint" class="walk-hint hidden">🦋 チョウチョも触ってみてね♪</div>
 
       <!-- Toilet Alert Badge (when cats need neighbor's garden!) -->
       <button id="toilet-alert" class="toilet-alert hidden" type="button">
@@ -84,7 +87,7 @@
             <span class="ico">📣</span><span>名前を呼ぶ</span>
           </button>
           <button class="dock-btn" data-menu="pet" type="button">
-            <span class="ico">✋</span><span>撫でる</span>
+            <span class="ico">✋</span><span>なでる</span>
           </button>
           <button id="btn-sleep" class="dock-btn" data-menu="sleep" type="button">
             <span class="ico">🌙</span><span>寝かせる</span>

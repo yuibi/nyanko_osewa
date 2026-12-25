@@ -139,6 +139,7 @@ let currentStyle = 'plush';  // Default: ふわふわ調!
 let sceneMode = 'home';      // 'home' | 'sleep' | 'walk' | 'toilet'
 let activeMenu = null;       // null | 'food' | 'call' | 'pet'
 let petMode = false;
+let petTimer = 0;
 let callTimer = 0;
 let callCats = [];
 let feedTimer = 0;
@@ -220,12 +221,31 @@ function targetKeys() {
 
 // ---- UI Helpers ----
 const toastEl = document.getElementById('toast');
+const walkHintEl = document.getElementById('walk-hint');
 const toiletAlertEl = document.getElementById('toilet-alert');
 const bubbleKuro = document.getElementById('bubble-kuro');
 const bubbleMike = document.getElementById('bubble-mike');
 const subTray = document.getElementById('sub-tray');
 const btnSleep = document.getElementById('btn-sleep');
 const btnWalk = document.getElementById('btn-walk');
+const LOW_THRESHOLD = 35;
+
+function isCatLow(k) {
+  const s = stats[k];
+  return s.hunger < LOW_THRESHOLD || s.water < LOW_THRESHOLD || s.mood < LOW_THRESHOLD || s.energy < LOW_THRESHOLD;
+}
+
+function syncIdleExpressions() {
+  if (sceneMode !== 'home' || callTimer > 0 || feedTimer > 0) return;
+  ['kuro', 'mike'].forEach((k) => {
+    const c = cats[k];
+    if (!c || c.activeName === 'happy_pet') return;
+    const desired = isCatLow(k) ? 'idle_sad' : 'idle_sit';
+    if (c.activeName !== desired) {
+      playCatClip(k, desired, false);
+    }
+  });
+}
 
 function showToast(msg, ms = 2400) {
   toastEl.textContent = msg;
@@ -245,6 +265,26 @@ function updateStatsUI() {
   document.getElementById('bar-water').style.width = `${clampStat(avg('water'))}%`;
   document.getElementById('bar-mood').style.width = `${clampStat(avg('mood'))}%`;
   document.getElementById('bar-energy').style.width = `${clampStat(avg('energy'))}%`;
+
+  const hungerLow = keys.some((ck) => stats[ck].hunger < LOW_THRESHOLD);
+  const waterLow = keys.some((ck) => stats[ck].water < LOW_THRESHOLD);
+  const moodLow = keys.some((ck) => stats[ck].mood < LOW_THRESHOLD);
+  const energyLow = keys.some((ck) => stats[ck].energy < LOW_THRESHOLD);
+
+  document.getElementById('item-hunger').classList.toggle('low', hungerLow);
+  document.getElementById('item-water').classList.toggle('low', waterLow);
+  document.getElementById('item-mood').classList.toggle('low', moodLow);
+  document.getElementById('item-energy').classList.toggle('low', energyLow);
+
+  document.querySelector('.dock-btn[data-menu="food"]').classList.toggle('alert-pulse', hungerLow || waterLow);
+  document.querySelector('.dock-btn[data-menu="pet"]').classList.toggle('alert-pulse', moodLow);
+  document.querySelector('.dock-btn[data-menu="call"]').classList.toggle('alert-pulse', moodLow);
+  btnSleep.classList.toggle('alert-pulse', energyLow && sceneMode !== 'sleep');
+
+  const fishBtn = subTray.querySelector('[data-food="fish"]');
+  const waterBtn = subTray.querySelector('[data-food="water"]');
+  if (fishBtn) fishBtn.classList.toggle('alert-pulse', hungerLow);
+  if (waterBtn) waterBtn.classList.toggle('alert-pulse', waterLow);
 
   const urgentCat = stats.kuro.toilet >= 90 ? 'kuro' : (stats.mike.toilet >= 90 ? 'mike' : null);
   if (urgentCat && sceneMode === 'home') {
@@ -285,6 +325,8 @@ function applyLanguage() {
   document.getElementById('lbl-water').textContent = tr.statWater;
   document.getElementById('lbl-mood').textContent = tr.statMood;
   document.getElementById('lbl-energy').textContent = tr.statEnergy;
+  walkHintEl.textContent = tr.walkHint;
+  env.setSignText(tr.signLine1, tr.signLine2);
   updateDockLabels();
   updateStatsUI();
   if (activeMenu) {
@@ -316,13 +358,15 @@ function applyLightingMode(mode) {
   document.body.classList.toggle('night', mode === 'sleep');
   document.body.classList.toggle('outdoor', mode === 'walk' || mode === 'toilet');
   if (mode === 'sleep') {
+    // Cozy balanced 360° nighttime lighting (soft night mood, bright enough to clearly see room & cats!)
     hemi.color.setHex(0x8899cc);
-    hemi.groundColor.setHex(0x453b52);
-    hemi.intensity = 0.72;
-    keyLight.color.setHex(0xffd2a6);
-    keyLight.intensity = 0.68;
-    fillLight.intensity = 0.28;
-    rimLight.intensity = 0.55;
+    hemi.groundColor.setHex(0x524866);
+    hemi.intensity = 0.88;
+    keyLight.color.setHex(0xc8d8ff);
+    keyLight.intensity = 0.62;
+    fillLight.intensity = 0.44;
+    rimLight.intensity = 0.56;
+    renderer.toneMappingExposure = 0.98;
   } else if (mode === 'walk' || mode === 'toilet') {
     hemi.color.setHex(0xd6f2ff);
     hemi.groundColor.setHex(0x9bd175);
@@ -331,6 +375,7 @@ function applyLightingMode(mode) {
     keyLight.intensity = 1.75;
     fillLight.intensity = 0.72;
     rimLight.intensity = 0.82;
+    renderer.toneMappingExposure = 1.08;
   } else {
     hemi.color.setHex(0xfff9f0);
     hemi.groundColor.setHex(0xe8cfb8);
@@ -339,14 +384,22 @@ function applyLightingMode(mode) {
     keyLight.intensity = 1.6;
     fillLight.intensity = 0.65;
     rimLight.intensity = 0.92;
+    renderer.toneMappingExposure = 1.08;
   }
   // Dreamy soft sky fog in お散歩 so distant trees & houses fade smoothly (no sudden pop-out!)
   scene.fog = mode === 'walk' ? new THREE.Fog(0xdff4ff, 6.2, 15.2) : null;
 }
 
+function isWalkPaused() {
+  return sceneMode === 'walk' && (callTimer > 0 || petTimer > 0 || isDraggingPet);
+}
+
 function setSceneMode(mode) {
   sceneMode = mode;
   petMode = false;
+  petTimer = 0;
+  isDraggingPet = false;
+  controls.enabled = true;
   feedTimer = 0;
   env.setFoodProps(null, []);
   env.setMode(mode, mode === 'sleep');
@@ -376,6 +429,7 @@ function setSceneMode(mode) {
     hideBubbles();
     callTimer = 0;
   }
+  walkHintEl.classList.toggle('hidden', mode !== 'walk');
   updateStatsUI();
 }
 
@@ -413,6 +467,13 @@ function callCatByName(target) {
     const origin = new THREE.Vector3(cats[k].root.position.x, CAT_META[k].headY, 0.1);
     env.spawnBurst('sparkle', origin, 6);
   });
+  if (sceneMode === 'walk') {
+    ['kuro', 'mike'].forEach((ck) => {
+      if (!keys.includes(ck) && cats[ck] && cats[ck].activeName === 'walk') {
+        playCatClip(ck, 'idle_sit', false);
+      }
+    });
+  }
 
   if (keys.length === 1) {
     const k = keys[0];
@@ -486,7 +547,16 @@ function petCat(k) {
   if (sceneMode === 'toilet') return;
 
   stats[k].mood = clampStat(stats[k].mood + 8);
-  playCatClip(k, 'happy_pet', false);
+  petTimer = 1.8;
+  if (cats[k] && cats[k].activeName !== 'happy_pet') {
+    playCatClip(k, 'happy_pet', false);
+  }
+  if (sceneMode === 'walk') {
+    const other = k === 'kuro' ? 'mike' : 'kuro';
+    if (cats[other] && cats[other].activeName === 'walk') {
+      playCatClip(other, 'idle_sit', false);
+    }
+  }
   playPurr();
   env.spawnBurst('heart', new THREE.Vector3(cats[k].root.position.x, CAT_META[k].headY, 0.08), 5);
   showToast(t().toastPet(catName(k)), 1800);
@@ -500,7 +570,7 @@ function goSleep() {
   setSceneMode('sleep');
   playLullaby();
   ['kuro', 'mike'].forEach((k) => {
-    cats[k].root.position.y = 0.032; // Rest neatly on soft cushion!
+    cats[k].root.position.y = -0.018; // Seat flat lying belly right onto cushion top (no floating gap!)
     playCatClip(k, 'sleep', false);
   });
   focusCamera([0, 0.44, 1.96], [0, 0.26, 0]);
@@ -511,7 +581,7 @@ function wakeUp() {
   setSceneMode('home');
   ['kuro', 'mike'].forEach((k) => {
     cats[k].root.position.y = 0;
-    playCatClip(k, 'idle_sit', false);
+    playCatClip(k, isCatLow(k) ? 'idle_sad' : 'idle_sit', false);
   });
   resetHomeCamera();
   playBell();
@@ -523,7 +593,7 @@ function toggleWalk() {
   closeSubTray();
   if (sceneMode === 'walk') {
     setSceneMode('home');
-    ['kuro', 'mike'].forEach((k) => playCatClip(k, 'idle_sit', false));
+    ['kuro', 'mike'].forEach((k) => playCatClip(k, isCatLow(k) ? 'idle_sad' : 'idle_sit', false));
     resetHomeCamera();
     showToast(t().toastWalkHome, 2000);
     return;
@@ -558,7 +628,7 @@ function startGardenToilet(forcedKey = null) {
 
   env.setDigProgress(0.05, 0.01);
   playCatClip(key, 'dig_toilet', false);
-  focusCamera([-0.75, 0.56, 1.28], [0, 0.16, 0.14]);
+  focusCamera([-0.82, 0.52, 1.62], [0.12, 0.20, 0.02]);
   showToast(t().toastToiletDig(catName(key)), 2600);
 }
 
@@ -620,6 +690,7 @@ function openMenu(menuName) {
     });
   }
   subTray.classList.remove('hidden');
+  updateStatsUI();
 }
 
 // ---- Wire Controls ----
@@ -737,13 +808,24 @@ canvas.addEventListener('pointerup', (e) => {
   if (hit.type === 'butterfly') {
     playPop();
     env.spawnBurst('sparkle', hit.obj.getWorldPosition(new THREE.Vector3()), 10);
-    ['kuro', 'mike'].forEach((k) => { stats[k].mood = clampStat(stats[k].mood + 6); });
+    ['kuro', 'mike'].forEach((k) => {
+      stats[k].hunger = clampStat(stats[k].hunger + 4);
+      stats[k].water = clampStat(stats[k].water + 4);
+      stats[k].mood = clampStat(stats[k].mood + 6);
+      stats[k].energy = clampStat(stats[k].energy + 4);
+    });
+    saveStats();
     showToast(t().toastButterfly, 1800);
     updateStatsUI();
   } else if (hit.type === 'cat') {
     if (petMode) petCat(hit.catKey);
     else callCatByName(hit.catKey);
   }
+});
+
+canvas.addEventListener('pointercancel', () => {
+  isDraggingPet = false;
+  controls.enabled = true;
 });
 
 controls.addEventListener('start', () => {
@@ -779,8 +861,7 @@ Promise.all([
 ])
   .then(() => {
     setSceneMode('home');
-    playCatClip('kuro', 'idle_sit', false);
-    playCatClip('mike', 'idle_sit', false);
+    ['kuro', 'mike'].forEach((k) => playCatClip(k, isCatLow(k) ? 'idle_sad' : 'idle_sit', false));
     updateStatsUI();
     document.getElementById('loading').classList.add('done');
   })
@@ -808,6 +889,7 @@ setInterval(() => {
   });
   saveStats();
   updateStatsUI();
+  syncIdleExpressions();
 }, 2500);
 
 // ---- Main Loop ----
@@ -821,8 +903,9 @@ function animate() {
 
   Object.values(cats).forEach((c) => c.mixer.update(dt));
   env.updateParticles(dt);
+  const walkingNow = sceneMode === 'walk' && !isWalkPaused();
   const walkT = cats.mike && cats.mike.activeAction ? cats.mike.activeAction.time : elapsed;
-  env.updateOutdoor(elapsed, dt, sceneMode === 'walk', walkT);
+  env.updateOutdoor(elapsed, dt, walkingNow, walkT);
 
   // Call-name & paw-meow timer
   if (callTimer > 0) {
@@ -844,9 +927,24 @@ function animate() {
     }
     if (callTimer <= 0) {
       hideBubbles();
-      callCats.forEach((k) => {
-        if (sceneMode === 'home') playCatClip(k, 'idle_sit', false);
-      });
+      if (sceneMode === 'home') {
+        callCats.forEach((k) => playCatClip(k, isCatLow(k) ? 'idle_sad' : 'idle_sit', false));
+      } else if (sceneMode === 'walk' && petTimer <= 0 && !isDraggingPet) {
+        ['kuro', 'mike'].forEach((k) => playCatClip(k, 'walk', false));
+        focusCamera([-1.08, 0.44, 1.48], [0, 0.22, -0.05]);
+      }
+    }
+  }
+
+  // Petting pause timer (smoothly resumes walk or returns to idle once petting finishes)
+  if (petTimer > 0 && !isDraggingPet) {
+    petTimer -= dt;
+    if (petTimer <= 0 && callTimer <= 0) {
+      if (sceneMode === 'walk') {
+        ['kuro', 'mike'].forEach((k) => playCatClip(k, 'walk', false));
+      } else if (sceneMode === 'home') {
+        ['kuro', 'mike'].forEach((k) => playCatClip(k, isCatLow(k) ? 'idle_sad' : 'idle_sit', false));
+      }
     }
   }
 
@@ -856,7 +954,7 @@ function animate() {
     if (feedTimer <= 0) {
       env.setFoodProps(null, []);
       if (sceneMode === 'home') {
-        ['kuro', 'mike'].forEach((k) => playCatClip(k, 'idle_sit', false));
+        ['kuro', 'mike'].forEach((k) => playCatClip(k, isCatLow(k) ? 'idle_sad' : 'idle_sit', false));
         resetHomeCamera();
       }
     }
@@ -892,6 +990,7 @@ function animate() {
         toiletStage = 2;
         toiletTimer = 0;
         playCatClip(k, 'idle_sit', false);
+        playMeow(k === 'kuro');
         showToast(t().toastToiletPush(catName(k)), 1800);
       }
     } else if (toiletStage === 2) {
@@ -927,7 +1026,7 @@ function animate() {
     } else if (toiletStage === 4 && toiletTimer >= 1.6) {
       toiletCat = null;
       setSceneMode('home');
-      ['kuro', 'mike'].forEach((ck) => playCatClip(ck, 'idle_sit', false));
+      ['kuro', 'mike'].forEach((ck) => playCatClip(ck, isCatLow(ck) ? 'idle_sad' : 'idle_sit', false));
       resetHomeCamera();
     }
   }

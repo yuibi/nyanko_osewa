@@ -261,6 +261,20 @@ def generate_kuro_textures() -> None:
     tail = tail * (1.0 - tip_mask[..., None]) + cream_shaded * tip_mask[..., None]
     _save_rgb(tail, "kuro_tail_albedo.png")
 
+    # Leg albedo (512x512): charcoal upper leg fading into cute creamy-white lower foot/sock (v=0 bottom -> v=1 top)
+    ls = 512
+    lxs = (np.arange(ls, dtype=np.float32) + 0.5) / ls
+    lys = 1.0 - (np.arange(ls, dtype=np.float32) + 0.5) / ls
+    lu, lv = np.meshgrid(lxs, lys)
+    l_noise = _fbm_noise(ls, ls, seed=31, scales=(12, 32, 84), stretch_y=1.2)
+    leg = base_dark[None, None, :] * (1.0 - lv[..., None]) + base_mid[None, None, :] * lv[..., None]
+    leg = np.clip(leg + l_noise[..., None] * 0.022, 0.0, 1.0)
+    leg_wave = 0.018 * np.sin(lu * 2.0 * math.pi * 3.0) + 0.014 * l_noise
+    white_mask = 1.0 - _smoothstep(0.35 + leg_wave, 0.40 + leg_wave, lv)
+    white_fur = np.clip(cream_white[None, None, :] + l_noise[..., None] * 0.012, 0.0, 1.0)
+    leg = leg * (1.0 - white_mask[..., None]) + white_fur * white_mask[..., None]
+    _save_rgb(leg, "kuro_leg_albedo.png")
+
     # Kuro Eye: HUGE adorable wide-eyed anime kitten eye (faithful to 8054.jpg without looking like glasses!)
     # Rich dark-espresso outer oval, big soulful glossy dark pupil, luminous lavender-gold lower iris gleam,
     # and big bright sparkling anime catchlights + subtle wide bright side-glint!

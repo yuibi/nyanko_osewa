@@ -37,20 +37,24 @@ export function createEnvironments(scene) {
   rugRim.position.y = -0.002;
   homeGroup.add(rugRim);
 
-  // Cozy sleeping cushions (used when 寝かせる!)
+  // Cozy sleeping cushions (wider & deeper so lying-down sleeping cats fit snugly!)
   const cushionGroup = new THREE.Group();
+  const cKuroMat = new THREE.MeshStandardMaterial({ color: 0xaed4e6, roughness: 0.95 });
   const cKuro = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.27, 0.042, 24),
-    new THREE.MeshStandardMaterial({ color: 0xaed4e6, roughness: 0.95 }),
+    new THREE.CylinderGeometry(0.29, 0.32, 0.044, 28),
+    cKuroMat,
   );
+  cKuro.scale.set(1.0, 1.0, 1.24);
   cKuro.position.set(-0.29, 0.01, -0.02);
   cKuro.receiveShadow = true;
   cushionGroup.add(cKuro);
 
+  const cMikeMat = new THREE.MeshStandardMaterial({ color: 0xffd0da, roughness: 0.95 });
   const cMike = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.27, 0.30, 0.044, 24),
-    new THREE.MeshStandardMaterial({ color: 0xffd0da, roughness: 0.95 }),
+    new THREE.CylinderGeometry(0.32, 0.35, 0.046, 28),
+    cMikeMat,
   );
+  cMike.scale.set(1.0, 1.0, 1.24);
   cMike.position.set(0.28, 0.01, -0.02);
   cMike.receiveShadow = true;
   cushionGroup.add(cMike);
@@ -445,6 +449,69 @@ export function createEnvironments(scene) {
   digHoleGroup.add(moundMesh);
   gardenGroup.add(digHoleGroup);
 
+  // Cute 3D Wooden Signboard (立て札) making it crystal clear this is a neighbor's yard!
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 300;
+  const signCtx = signCanvas.getContext('2d');
+  const signTex = new THREE.CanvasTexture(signCanvas);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+
+  const SIGN_FONT = '"Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", "Meiryo", sans-serif';
+  function fitSignFont(text, maxPx, minPx, maxWidth) {
+    let px = maxPx;
+    while (px > minPx) {
+      signCtx.font = `bold ${px}px ${SIGN_FONT}`;
+      if (signCtx.measureText(text).width <= maxWidth) break;
+      px -= 2;
+    }
+    return `bold ${px}px ${SIGN_FONT}`;
+  }
+
+  function setSignText(line1, line2) {
+    signCtx.fillStyle = '#fff5e0';
+    signCtx.fillRect(0, 0, 512, 300);
+    signCtx.strokeStyle = '#9c6638';
+    signCtx.lineWidth = 20;
+    signCtx.strokeRect(10, 10, 492, 280);
+    signCtx.textAlign = 'center';
+    signCtx.textBaseline = 'middle';
+    signCtx.fillStyle = '#c4322b';
+    signCtx.font = fitSignFont(line1, 56, 26, 432);
+    signCtx.fillText(line1, 256, 118, 432);
+    signCtx.fillStyle = '#5c3c24';
+    signCtx.font = fitSignFont(line2, 38, 22, 432);
+    signCtx.fillText(line2, 256, 204, 432);
+    signTex.needsUpdate = true;
+  }
+  setSignText('※他人の庭です', '（ご近所の庭）');
+
+  const signGroup = new THREE.Group();
+  signGroup.position.set(0.58, 0, -0.28);
+  signGroup.rotation.y = -0.38;
+  signGroup.scale.setScalar(0.72);
+  const signPost = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.56, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0x8f6139, roughness: 0.92 }),
+  );
+  signPost.position.y = 0.28;
+  signPost.castShadow = true;
+  signGroup.add(signPost);
+  const signBoardBack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.34, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0xa67346, roughness: 0.88 }),
+  );
+  signBoardBack.position.set(0, 0.50, 0.01);
+  signBoardBack.castShadow = true;
+  signGroup.add(signBoardBack);
+  const signFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.52, 0.30),
+    new THREE.MeshBasicMaterial({ map: signTex }),
+  );
+  signFace.position.set(0, 0.50, 0.032);
+  signGroup.add(signFace);
+  gardenGroup.add(signGroup);
+
   // ---------------- 3D FOOD / WATER / CHURU PROPS (TWO FULL SETS FOR 二匹!) ----------------
   function createFoodSet(bowlColorHex, churuColorHex, churuY) {
     const group = new THREE.Group();
@@ -527,35 +594,62 @@ export function createEnvironments(scene) {
   foodSets.kuro.group.position.set(-0.29, 0, 0.28);
   foodSets.mike.group.position.set(0.28, 0, 0.28);
 
-  // ---------------- REUSABLE 3D PARTICLE SYSTEM ----------------
+  // ---------------- REUSABLE 3D PARTICLE SYSTEM (Real 3D Hearts for petting!) ----------------
   const particles = [];
   const pGeo = new THREE.SphereGeometry(0.026, 8, 6);
+
+  const heartShape = new THREE.Shape();
+  heartShape.moveTo(0, -0.022);
+  heartShape.bezierCurveTo(-0.028, -0.004, -0.036, 0.020, -0.018, 0.032);
+  heartShape.bezierCurveTo(-0.007, 0.039, 0, 0.028, 0, 0.020);
+  heartShape.bezierCurveTo(0, 0.028, 0.007, 0.039, 0.018, 0.032);
+  heartShape.bezierCurveTo(0.036, 0.020, 0.028, -0.004, 0, -0.022);
+  const heartGeo = new THREE.ExtrudeGeometry(heartShape, {
+    depth: 0.010,
+    bevelEnabled: true,
+    bevelThickness: 0.004,
+    bevelSize: 0.003,
+    bevelSegments: 2,
+  });
+  heartGeo.center();
 
   function spawnBurst(type, origin, count = 8) {
     for (let i = 0; i < count; i++) {
       let color = 0xff7ca3;
       let scale = 1.0;
-      if (type === 'heart') { color = i % 2 === 0 ? 0xff6b9d : 0xffb3c6; scale = 1.1; }
-      else if (type === 'dirt') { color = i % 2 === 0 ? 0x8a5b36 : 0x5c3c22; scale = 0.85; }
+      let geo = pGeo;
+      if (type === 'heart') {
+        color = i % 2 === 0 ? 0xff5c97 : 0xff9ec2;
+        scale = 1.25 + Math.random() * 0.45;
+        geo = heartGeo;
+      } else if (type === 'dirt') { color = i % 2 === 0 ? 0x8a5b36 : 0x5c3c22; scale = 0.85; }
       else if (type === 'water') { color = 0x7ce0ff; scale = 0.7; }
       else if (type === 'sparkle') { color = i % 2 === 0 ? 0xffe066 : 0xffffff; scale = 0.8; }
       else if (type === 'food') { color = 0xffb76b; scale = 0.65; }
 
-      const mesh = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 }));
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 }));
       mesh.scale.setScalar(scale);
       mesh.position.copy(origin);
-      mesh.position.x += (Math.random() - 0.5) * 0.14;
-      mesh.position.z += (Math.random() - 0.5) * 0.14;
+      mesh.position.x += (Math.random() - 0.5) * 0.18;
+      mesh.position.z += (Math.random() - 0.5) * 0.12;
+      if (type === 'heart') {
+        mesh.rotation.z = (Math.random() - 0.5) * 0.4;
+      }
       scene.add(mesh);
 
       const angle = Math.random() * Math.PI * 2;
-      const spd = type === 'dirt' ? 0.55 + Math.random() * 0.5 : 0.25 + Math.random() * 0.3;
+      const spd = type === 'dirt' ? 0.55 + Math.random() * 0.5 : (type === 'heart' ? 0.14 + Math.random() * 0.18 : 0.25 + Math.random() * 0.3);
       particles.push({
         mesh,
-        vel: new THREE.Vector3(Math.cos(angle) * spd, type === 'dirt' ? 0.9 + Math.random() * 0.5 : 0.6 + Math.random() * 0.45, Math.sin(angle) * spd),
+        type,
+        vel: new THREE.Vector3(
+          Math.cos(angle) * spd,
+          type === 'dirt' ? 0.9 + Math.random() * 0.5 : (type === 'heart' ? 0.42 + Math.random() * 0.26 : 0.6 + Math.random() * 0.45),
+          type === 'heart' ? 0.08 + Math.random() * 0.08 : Math.sin(angle) * spd,
+        ),
         life: 0,
-        maxLife: 0.75 + Math.random() * 0.45,
-        gravity: type === 'dirt' || type === 'water' || type === 'food' ? 2.4 : 0.15,
+        maxLife: type === 'heart' ? 1.05 + Math.random() * 0.45 : 0.75 + Math.random() * 0.45,
+        gravity: type === 'dirt' || type === 'water' || type === 'food' ? 2.4 : (type === 'heart' ? -0.10 : 0.15),
       });
     }
   }
@@ -597,10 +691,13 @@ export function createEnvironments(scene) {
     gardenGroup.visible = isToilet;
     cushionGroup.visible = !isWalk && !isToilet && isNight;
     starsGroup.visible = !isWalk && !isToilet && isNight;
-    winSkyMat.color.setHex(isNight ? 0x202b52 : 0xaee3ff);
-    backWall.material.color.setHex(isNight ? 0x4b4764 : 0xfff3e2);
-    floorMat.color.setHex(isNight ? 0x6b5c58 : 0xefd0ae);
-    rug.material.color.setHex(isNight ? 0x85788a : 0xfce9d2);
+    winSkyMat.color.setHex(isNight ? 0x18234a : 0xaee3ff);
+    backWall.material.color.setHex(isNight ? 0x645e7a : 0xfff3e2);
+    floorMat.color.setHex(isNight ? 0x756470 : 0xefd0ae);
+    rug.material.color.setHex(isNight ? 0x8c7f96 : 0xfce9d2);
+    rugRim.material.color.setHex(isNight ? 0x9e7d82 : 0xf2b591);
+    cKuroMat.color.setHex(isNight ? 0x769bb5 : 0xaed4e6);
+    cMikeMat.color.setHex(isNight ? 0xb88698 : 0xffd0da);
   }
 
   function updateOutdoor(elapsed, dt, isWalking, walkAnimTime = 0) {
@@ -647,6 +744,7 @@ export function createEnvironments(scene) {
     gardenGroup,
     butterflies,
     setMode,
+    setSignText,
     setFoodProps,
     setDigProgress,
     spawnBurst,

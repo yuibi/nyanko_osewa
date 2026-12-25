@@ -219,6 +219,29 @@ def main() -> None:
     os.remove(p_eat_side)
     print(f"Saved {e_path}")
 
+    # 8. Sleep lying-down + tail clearance + Sad face + Low-angle hidden pads verification strip
+    set_cat_clip("kuro", "sleep", 40)
+    set_cat_clip("buchi", "sleep", 40)
+    p_s1 = render_to(cam, "_tmp_s1.png", (-0.95, -1.25, 0.44), (0.0, 0.0, 0.16), lens=50.0, res=(540, 400))
+    p_s2 = render_to(cam, "_tmp_s2.png", (1.25, 0.95, 0.48), (0.0, 0.02, 0.14), lens=50.0, res=(540, 400))
+    set_cat_clip("kuro", "idle_sad", 25)
+    set_cat_clip("buchi", "idle_sad", 25)
+    p_s3 = render_to(cam, "_tmp_s3.png", (0.0, -1.48, 0.34), (0.0, 0.0, 0.25), lens=52.0, res=(540, 400))
+    set_cat_clip("kuro", "idle_sit", 12)
+    set_cat_clip("buchi", "idle_sit", 12)
+    p_s4 = render_to(cam, "_tmp_s4.png", (0.0, -1.12, 0.09), (0.0, -0.05, 0.06), lens=54.0, res=(540, 400))
+    s_imgs = [Image.open(p) for p in (p_s1, p_s2, p_s3, p_s4)]
+    s_grid = Image.new("RGB", (sum(im.width for im in s_imgs), s_imgs[0].height))
+    xo = 0
+    for im in s_imgs:
+        s_grid.paste(im, (xo, 0))
+        xo += im.width
+    s_path = os.path.join(RENDER_DIR, "08_sleep_and_sad.png")
+    s_grid.save(s_path)
+    for p in (p_s1, p_s2, p_s3, p_s4):
+        os.remove(p)
+    print(f"Saved {s_path}")
+
 
 if __name__ == "__main__":
     main()
